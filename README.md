@@ -53,7 +53,7 @@ Para remover: `servidor\desinstalar.bat` (não apaga dados).
 
 - **Datas e horários** podem ser digitados só com números: `01012027` vira 01/01/2027 e `0730` vira 07:30 (também aceita `1/1/27` e `7h30`). O ícone de calendário abre o seletor do navegador.
 - **Vários dias de uma vez** no editor: arraste sobre a grade, ou use Shift+clique (intervalo) e Ctrl+clique (um a um), e clique em **Definir**. Delete limpa os dias selecionados.
-- **Gerar automaticamente** pede um turno para cada dia da semana. “Folga” num dia deixa esse dia livre toda semana (ex.: sábado e domingo no administrativo 5x2). Só quem tem turno nos 7 dias recebe folga rotativa.
+- **Gerar automaticamente** pede um turno para cada dia da semana. “Folga” num dia deixa esse dia livre toda semana (ex.: sábado e domingo no administrativo 5x2). Quem tem menos de 2 dias livres recebe folgas rotativas até completar as 2 obrigatórias por semana.
 - **PDF**: no editor, botão **PDF**. Abre uma prévia em A4 paisagem (uma tabela por semana, legenda, totais, resumo da CLT e assinaturas); clique em **Baixar PDF** e escolha "Salvar como PDF". As opções escolhidas ficam lembradas no navegador.
 - Turnos com o nome da loja (ex.: “Parque Dez · Sexta”) são sugeridos automaticamente para os funcionários dessa loja.
 
@@ -61,18 +61,21 @@ Para remover: `servidor\desinstalar.bat` (não apaga dados).
 
 | Regra | Base legal | Nível |
 | --- | --- | --- |
-| Jornada diária até 8h; extras até 2h | CLT arts. 58 e 59 | alerta acima de 8h (informação se o funcionário tem acordo de compensação, art. 59 § 2º), violação acima de 10h |
+| Jornada diária até 8h (8h24 na escala 5x2, de 16/12/2026 a 15/12/2027); extras até 2h | CF art. 7º, XIII; CLT arts. 58 e 59; STF, ADIs 8.041 e 8.042 | alerta acima do limite (informação se o funcionário tem acordo de compensação), violação acima de 10h |
 | Intervalo de 1h a 2h (jornada > 6h) ou 15 min (4h a 6h) | CLT art. 71 | violação |
 | Pausas além do intervalo legal | Súmula 118 TST | alerta (pode ser desligado) |
 | 11h entre jornadas | CLT art. 66 | violação |
-| Folga semanal de 35h (24h + 11h) | CLT arts. 66/67, Súmula 110 TST | violação |
+| Duas folgas por semana, desde 16/12/2026 | CF art. 7º, XV (EC 141/2026); Portaria MTE 2.041/2026, art. 4º | violação (alerta se a norma coletiva permite compensar no mês) |
+| Folga de 35h (24h + 11h); duas seguidas, 59h | CLT arts. 66/67, Súmula 110 TST; Portaria MTE 2.041/2026, art. 4º, § 2º | violação |
 | No máximo 6 dias seguidos de trabalho | CLT art. 67, OJ 410 SDI-1 TST | violação |
 | Domingo de folga ao menos a cada 3 semanas (comércio) | Lei 10.101/2000, art. 6º | violação |
 | Domingo de folga quinzenal para mulheres | CLT art. 386 | alerta (pode ser desligado) |
-| Jornada semanal (44h e contrato) | CF art. 7º, XIII | alerta |
+| Jornada semanal: 44h até 15/12/2026, 42h até 15/12/2027, 40h depois; e contrato | EC 141/2026, art. 6º; Portaria MTE 2.041/2026, art. 16 | alerta |
 | Trabalho em feriado | Lei 605/49; Lei 10.101/2000, art. 6º-A | alerta |
 | Trabalho noturno (22h–5h) | CLT art. 73 | informação |
 | Horário sem ninguém trabalhando | operacional | informação |
+
+Os limites que mudam por data ficam em `REGIMES`, no início de `static/js/clt.js`: cada semana é conferida pela regra vigente nela, e escalas antigas não mudam de resultado. O limite de 8h24 vem do STF, não da portaria; confira o acórdão com o jurídico.
 
 A validação roda no navegador (`static/js/clt.js`) e considera os 42 dias anteriores à escala (de outras escalas salvas) para checar interjornada, sequência de dias e domingos. Convenções coletivas podem ter regras próprias: confirme com o RH/jurídico antes de publicar.
 

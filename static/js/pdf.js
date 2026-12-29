@@ -75,7 +75,7 @@ const PDF = (() => {
       }).join('');
       const linhas = funcs.map((f) => {
         const sem = analise.porFunc[f.id]?.semanas.find((x) => x.semana === s.seg);
-        const contrato = Number(f.jornada_semanal || 44) * 60;
+        const contrato = CLT.contratoMin(f, s.seg);
         const min = sem ? sem.min : 0;
         return `<tr><td class="nome"><b>${esc(f.nome)}</b><span>${esc(f.cargo || '')}</span></td>
           ${s.dias.map((d) => celula((itens[f.id] || {})[d], d >= e.inicio && d <= e.fim, op.detalhar)).join('')}
@@ -113,9 +113,8 @@ const PDF = (() => {
         <thead><tr><th>Funcionário</th>${semanas.map((s) => `<th class="r">${s.n}ª sem.</th>`).join('')}<th class="r">Total</th><th class="r">Dias trab.</th><th class="r">Folgas</th><th class="r">Domingos trab.</th></tr></thead>
         <tbody>${funcs.map((f) => {
           const pf = analise.porFunc[f.id];
-          const contrato = Number(f.jornada_semanal || 44) * 60;
           return `<tr><td><b>${esc(f.nome)}</b> <span class="mut">${esc(f.cargo || '')}</span></td>
-            ${semanas.map((s) => { const x = pf.semanas.find((y) => y.semana === s.seg); const m = x ? x.min : 0; return `<td class="r ${m > contrato ? 'acima' : ''}">${U.dur(m)}${x && !x.completa ? '*' : ''}</td>`; }).join('')}
+            ${semanas.map((s) => { const x = pf.semanas.find((y) => y.semana === s.seg); const m = x ? x.min : 0; return `<td class="r ${m > CLT.contratoMin(f, s.seg) ? 'acima' : ''}">${U.dur(m)}${x && !x.completa ? '*' : ''}</td>`; }).join('')}
             <td class="r"><b>${U.dur(pf.totalMin)}</b></td><td class="r">${pf.diasTrab}</td><td class="r">${pf.folgas}</td><td class="r">${pf.domingosTrab}</td></tr>`;
         }).join('')}</tbody>
       </table>

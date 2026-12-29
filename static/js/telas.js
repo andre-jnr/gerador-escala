@@ -179,7 +179,8 @@ const Telas = (() => {
 
   function formFuncionario(f, depois) {
     const novo = !f;
-    f = f || { sexo: 'F', jornada_semanal: 44, loja: S.lojas()[0] || '' };
+    const teto = CLT.regime(S.hoje).limite / 60;
+    f = f || { sexo: 'F', jornada_semanal: teto, loja: S.lojas()[0] || '' };
     const m = UI.modal({
       titulo: novo ? 'Novo funcionário' : 'Editar funcionário',
       sub: novo ? 'Os dados abaixo entram nas validações da escala.' : esc(f.nome),
@@ -190,14 +191,14 @@ const Telas = (() => {
         <label class="campo"><span>Loja / setor</span><input class="inp" name="loja" list="dl-lojas" value="${esc(f.loja || '')}"></label>
         <label class="campo"><span>Data de admissão</span>${UI.campoData(f.admissao || '', 'name="admissao"')}
           <small>Pode digitar só os números: 01012027.</small></label>
-        <label class="campo"><span>Jornada semanal (horas)</span>${UI.campoNumero(f.jornada_semanal ?? 44, 'name="jornada_semanal"')}
-          <small>Até 44h (CF art. 7º, XIII). Ex.: 44, 40 ou 37,5.</small></label>
+        <label class="campo"><span>Jornada semanal (horas)</span>${UI.campoNumero(f.jornada_semanal ?? teto, 'name="jornada_semanal"')}
+          <small>Até ${teto}h (EC 141/2026). Ex.: ${teto}, 40 ou 37,5. Contratos antigos acima disso são conferidos pelo teto legal de cada semana.</small></label>
         <label class="campo"><span>Sexo</span><select class="inp" name="sexo">
           <option value="F" ${f.sexo === 'F' ? 'selected' : ''}>Feminino</option><option value="M" ${f.sexo === 'M' ? 'selected' : ''}>Masculino</option></select>
           <small>Usado no revezamento dominical (CLT art. 386).</small></label>
         <label class="chk inteiro" style="align-items:flex-start"><input type="checkbox" name="compensacao" value="1" ${Number(f.compensacao) ? 'checked' : ''} style="margin-top:2px">
           <span><span class="pessoa-nome">Tem acordo de compensação de jornada</span><br>
-          <small class="muted">CLT art. 59, § 2º. Permite dias de até 10h para não trabalhar no sábado (ex.: administrativo 5x2). Sem o acordo, dia acima de 8h é hora extra.</small></span></label>
+          <small class="muted">CF art. 7º, XIII; CLT art. 59. Permite dias de até 10h, dentro do limite da semana. Use só se houver acordo ou convenção coletiva. Sem ele, na escala 5x2 o dia vai até 8h24 (até 15/12/2027); acima disso é hora extra.</small></span></label>
         <label class="campo inteiro"><span>Observações</span><textarea class="inp" name="observacoes">${esc(f.observacoes || '')}</textarea></label>
         <datalist id="dl-cargos">${S.cargos().map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
         <datalist id="dl-lojas">${S.lojas().map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
@@ -209,7 +210,9 @@ const Telas = (() => {
       const dados = Object.fromEntries(new FormData(m.$('#form-func')).entries());
       if (!dados.nome.trim()) { UI.toast('Informe o nome.', 'erro'); return; }
       const jornada = U.lerNumero(dados.jornada_semanal);
-      if (jornada == null || jornada <= 0 || jornada > 44) { UI.toast('Jornada semanal deve ficar entre 1 e 44 horas.', 'erro'); return; }
+      // Cadastro antigo (ex.: 44h) pode ser salvo sem mexer na jornada; valor novo respeita o teto atual
+      const manteve = !novo && jornada === Number(f.jornada_semanal);
+      if (jornada == null || jornada <= 0 || (jornada > teto && !manteve)) { UI.toast(`Jornada semanal deve ficar entre 1 e ${teto} horas.`, 'erro'); return; }
       dados.jornada_semanal = jornada;
       dados.compensacao = dados.compensacao ? 1 : 0;
       if (dados.admissao) {
@@ -256,7 +259,7 @@ const Telas = (() => {
     const ultDomFolga = domingos.filter((i) => !CLT.ehTrabalho(i) && i.data <= S.hoje).pop();
     const proxDomFolga = domingos.find((i) => !CLT.ehTrabalho(i) && i.data > S.hoje);
 
-    const contrato = Number(f.jornada_semanal || 44) * 60;
+    const contrato = CLT.contratoMin(f, segAtual);
     const linhasSemana = semanas.map((seg) => {
       let tot = 0;
       const cels = [0, 1, 2, 3, 4, 5, 6].map((n) => {
@@ -270,7 +273,7 @@ const Telas = (() => {
         <div class="rot"><span>${U.ddmm(seg)} – ${U.ddmm(U.addDias(seg, 6))}</span>
           <span class="small">${fonte.map((eid) => `<a href="#/escalas/${eid}">ver escala</a>`).slice(0, 1).join('')}</span></div>
         ${cels}
-        <div class="tot" style="color:${tot > contrato ? 'var(--erro)' : 'inherit'}">${U.dur(tot)}</div>
+        <div class="tot" style="color:${tot > CLT.contratoMin(f, seg) ? 'var(--erro)' : 'inherit'}">${U.dur(tot)}</div>
       </div>`;
     }).join('');
 
@@ -312,7 +315,7 @@ const Telas = (() => {
   // ------------------------------------------------------------ turnos
   function verificarTurno(blocos) {
     if (!blocos.length) return [];
-    const dia = '2001-01-02';
+    const dia = S.hoje; // regras em vigor hoje
     const r = CLT.analisar({
       dias: [dia], funcionarios: [{ id: 1, jornada_semanal: 44 }],
       itens: { 1: { [dia]: { tipo: 'trabalho', blocos } } }, config: { ...S.config, cobertura: '0' },
@@ -404,7 +407,7 @@ const Telas = (() => {
   // ------------------------------------------------------------ regras
   function regras(main) {
     const c = S.config;
-    const sevTipica = { jornada: 'erro', intrajornada: 'erro', pausaExtra: 'alerta', interjornada: 'erro', dsr35: 'erro', seteDias: 'erro', domingo: 'erro', domingoMulher: 'alerta', semanal: 'alerta', feriado: 'alerta', noturno: 'info', sobreposicao: 'alerta', indefinido: 'info', cobertura: 'info' };
+    const sevTipica = { jornada: 'erro', intrajornada: 'erro', pausaExtra: 'alerta', interjornada: 'erro', dsr35: 'erro', duasFolgas: 'erro', seteDias: 'erro', domingo: 'erro', domingoMulher: 'alerta', semanal: 'alerta', feriado: 'alerta', noturno: 'info', sobreposicao: 'alerta', indefinido: 'info', cobertura: 'info' };
     const icSev = { erro: 'erro', alerta: 'alerta', info: 'info' };
     main.innerHTML = `
       ${cabecalho('Regras CLT', 'O que o sistema confere em cada escala. Vermelho é violação; laranja pede atenção; azul é informativo.')}
@@ -419,18 +422,20 @@ const Telas = (() => {
             <div class="card-corpo" style="padding-top:4px;padding-bottom:4px">
               <label class="interruptor"><input type="checkbox" data-c="art386_mulheres" ${c.art386_mulheres === '1' ? 'checked' : ''}>
                 <div><div class="pessoa-nome">Revezamento quinzenal para mulheres</div><div class="muted small">CLT art. 386: folga dominical a cada 15 dias. Desligado, vale só a regra geral do comércio (1 domingo a cada 3 semanas).</div></div></label>
+              <label class="interruptor"><input type="checkbox" data-c="compensacao_folgas" ${c.compensacao_folgas === '1' ? 'checked' : ''}>
+                <div><div class="pessoa-nome">Norma coletiva permite compensar folgas no mês</div><div class="muted small">Portaria MTE 2.041/2026, art. 4º, § 3º. Ligue só se o acordo ou a convenção coletiva prevê isso. Semana com uma folga vira alerta, e o sistema confere o mínimo de folgas do mês.</div></div></label>
               <label class="interruptor"><input type="checkbox" data-c="sumula118" ${c.sumula118 === '1' ? 'checked' : ''}>
                 <div><div class="pessoa-nome">Avisar sobre pausas além do intervalo legal</div><div class="muted small">Súmula 118 do TST. Desligue se a convenção coletiva da categoria prevê o lanche.</div></div></label>
               <label class="interruptor"><input type="checkbox" data-c="cobertura" ${c.cobertura === '1' ? 'checked' : ''}>
                 <div><div class="pessoa-nome">Avisar horários sem ninguém trabalhando</div><div class="muted small">Checagem operacional, não é regra da CLT.</div></div></label>
               <label class="interruptor" style="align-items:center">${UI.campoNumero(c.limite_semanal || 44, 'data-n="limite_semanal" style="width:80px;height:34px;margin:0"')}
-                <div><div class="pessoa-nome">Limite semanal (horas)</div><div class="muted small">Teto constitucional: 44h.</div></div></label>
+                <div><div class="pessoa-nome">Limite semanal da empresa (horas)</div><div class="muted small">Só tem efeito se for menor que o teto legal, aplicado pela data: 44h até 15/12/2026, 42h até 15/12/2027 e 40h depois.</div></div></label>
               <label class="interruptor" style="align-items:center"><input class="inp" data-n="empresa" value="${esc(c.empresa || '')}" style="width:160px;height:34px;margin:0">
                 <div><div class="pessoa-nome">Nome da empresa</div><div class="muted small">Aparece na impressão da escala.</div></div></label>
             </div>
             <div class="modal-rodape"><button class="btn primario" data-salvar>${ic('check')} Salvar configurações</button></div>
           </div>
-          <div class="aviso info">${ic('info')}<div>As checagens seguem a CLT e a jurisprudência do TST. Convenções coletivas podem trazer regras próprias (lanche, banco de horas, trabalho em feriados): confirme com o RH/jurídico antes de publicar.</div></div>
+          <div class="aviso info">${ic('info')}<div>As checagens seguem a CLT, a EC 141/2026, a Portaria MTE 2.041/2026 (com as alterações até 10/12/2026) e a jurisprudência. Convenções coletivas podem trazer regras próprias (lanche, banco de horas, trabalho em feriados): confirme com o RH/jurídico antes de publicar.</div></div>
         </div>
       </div>`;
     main.querySelector('[data-salvar]').addEventListener('click', async () => {

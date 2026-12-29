@@ -129,7 +129,8 @@ CONFIG_PADRAO = {
     "art386_mulheres": "1",       # CLT art. 386 — domingo quinzenal para mulheres
     "sumula118": "1",             # Súmula 118 TST — pausas extras não previstas em lei
     "cobertura": "1",             # Aviso de horários sem ninguém trabalhando
-    "limite_semanal": "44",       # CF art. 7º, XIII
+    "limite_semanal": "44",       # limite da empresa; o teto legal por data (44/42/40h) fica em clt.js
+    "compensacao_folgas": "0",    # norma coletiva permite compensar a 2ª folga no mês (Portaria MTE 2.041/2026, art. 4º, § 3º)
 }
 
 
@@ -357,7 +358,7 @@ def criar_funcionario():
     if not (d.get("nome") or "").strip():
         return erro("Informe o nome do funcionário.")
     d.setdefault("ativo", 1)
-    d.setdefault("jornada_semanal", 44)
+    d.setdefault("jornada_semanal", 42)  # EC 141/2026; o teto por data fica em clt.js
     con = db()
     cur = con.execute(
         f"INSERT INTO funcionarios ({','.join(CAMPOS_FUNC)}) VALUES ({','.join('?' * len(CAMPOS_FUNC))})",

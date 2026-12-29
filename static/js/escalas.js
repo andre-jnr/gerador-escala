@@ -169,23 +169,25 @@ const Escalas = (() => {
       ];
       let corpo = '';
       if (st.modo === 'gerar') {
-        const perfis = st.membros.map((mb) => CLT.perfilMembro(mb));
+        const folgasLei = CLT.regimeSemana(U.segunda(st.inicio)).folgas;
+        const perfis = st.membros.map((mb) => CLT.perfilMembro(mb, U.segunda(st.inicio)));
         const algumDomingo = perfis.some((p) => p.trabalhaDomingo);
         const rotativos = st.membros.filter((mb, i) => perfis[i].precisaRotativa);
         const horasSemana = (mb) => mb.t.reduce((s, id) => s + (S.turno(id) ? U.resumoBlocos(S.turno(id).blocos).trabalhado : 0), 0);
         const resumoLinha = (mb, p) => {
           const h = horasSemana(mb);
-          const contrato = Number(mb.f.jornada_semanal || 44) * 60;
-          const tipo = p.precisaRotativa ? '6x1 · folga rotativa' : `${7 - p.fixas.length}x${p.fixas.length}`;
-          // Folga rotativa: desconta um dia em que a folga pode cair (semana típica, sem o domingo de folga)
+          const contrato = CLT.contratoMin(mb.f, U.segunda(st.inicio));
+          const nf = p.fixas.length + p.rotativas;
+          const tipo = `${7 - nf}x${nf}${p.precisaRotativa ? ' · folga rotativa' : ''}`;
+          // Folga rotativa: desconta os dias mais curtos em que ela pode cair (semana típica, sem o domingo de folga)
           const minDia = (j) => U.resumoBlocos(S.turno(mb.t[j]).blocos).trabalhado;
-          const total = p.precisaRotativa ? h - Math.min(...(st.diasFolga.length ? st.diasFolga : [0]).map(minDia)) : h;
+          const total = h - st.diasFolga.filter((j) => mb.t[j]).map(minDia).sort((a, b) => a - b).slice(0, p.rotativas).reduce((s, x) => s + x, 0);
           return `<span class="num" style="font-weight:600;color:${total > contrato ? 'var(--erro)' : 'inherit'}">${U.dur(total)}</span>
             <div class="pessoa-sub">${tipo}</div>`;
         };
         corpo = `
           <div class="aviso info">${ic('info')}<div>Escolha o turno de cada dia. <b>“Folga”</b> deixa o dia livre toda semana, como sábado e domingo no administrativo (5x2).
-            Quem tem turno nos 7 dias recebe uma folga rotativa por semana, distribuída pelo sistema.</div></div>
+            ${folgasLei > 1 ? 'São obrigatórias 2 folgas por semana (EC 141/2026): quem tem menos de 2 dias livres recebe as que faltam em dias rotativos, distribuídas pelo sistema.' : 'Quem tem turno nos 7 dias recebe uma folga rotativa por semana, distribuída pelo sistema.'}</div></div>
           <div style="overflow-x:auto;border:1px solid var(--line);border-radius:10px">
           <table class="tabela tabela-membros">
             <thead><tr><th>Funcionário</th>${DIAS_SEMANA.map((d) => `<th>${d}</th>`).join('')}<th class="right">Semana</th></tr></thead>
@@ -209,9 +211,9 @@ const Escalas = (() => {
                 : 'Automático: mulheres a cada 2 semanas (CLT art. 386) e homens a cada 3 (Lei 10.101/2000). Depois de gerar, dá para mudar qualquer domingo no editor.'}</small></div>` : ''}
             ${rotativos.length ? `<div class="campo"><span>Folga rotativa pode cair em</span><div class="row wrap" data-dias>
               ${['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((n, i) => `<label class="chk"><input type="checkbox" value="${i}" ${st.diasFolga.includes(i) ? 'checked' : ''}>${n}</label>`).join('')}</div>
-              <small>Vale só para ${rotativos.map((mb) => esc(mb.f.nome)).join(', ')}, que ${rotativos.length === 1 ? 'tem' : 'têm'} turno nos 7 dias. O sistema espalha as folgas para não faltar gente.</small></div>` : ''}
+              <small>Vale só para ${rotativos.map((mb) => esc(mb.f.nome)).join(', ')}, que ${rotativos.length === 1 ? 'tem' : 'têm'} menos de ${folgasLei} ${folgasLei === 1 ? 'dia livre' : 'dias livres'} na semana. O sistema espalha as folgas para não faltar gente.</small></div>` : ''}
           </div>` : ''}
-          ${rotativos.some((mb) => CLT.perfilMembro(mb).trabalhaDomingo) ? `<div class="aviso info">${ic('info')}<div>Na semana do domingo de folga, quem tem folga rotativa também folga num dia útil (a CLT não permite 7 dias seguidos). Essas semanas ficam com menos horas.</div></div>` : ''}
+          ${folgasLei === 1 && rotativos.some((mb) => mb.t[6]) ? `<div class="aviso info">${ic('info')}<div>Na semana do domingo de folga, quem tem folga rotativa também folga num dia útil (a CLT não permite 7 dias seguidos). Essas semanas ficam com menos horas.</div></div>` : ''}
           ${avisosDescanso()}`;
       } else if (st.modo === 'copiar') {
         corpo = escalas.length ? `<label class="campo"><span>Escala de origem</span><select class="inp" data-origem>${escalas.map((e) => `<option value="${e.id}" ${Number(st.origem) === e.id ? 'selected' : ''}>${esc(e.titulo)} · ${U.periodo(e.inicio, e.fim)}</option>`).join('')}</select>
@@ -343,8 +345,11 @@ const Escalas = (() => {
       const fids = st.passo === 2 && st.membros.length ? st.membros.map((mb) => mb.f.id) : [...st.fids];
       let itens = {};
       if (st.modo === 'gerar') {
-        if (st.membros.some((mb) => CLT.perfilMembro(mb).precisaRotativa) && !st.diasFolga.length) {
-          UI.toast('Escolha ao menos um dia para a folga rotativa.', 'erro'); return;
+        // Dias marcados precisam comportar as folgas rotativas de cada pessoa
+        const falta = st.membros.find((mb) => CLT.perfilMembro(mb, inicio).rotativas > st.diasFolga.filter((j) => mb.t[j]).length);
+        if (falta) {
+          const n = CLT.perfilMembro(falta, inicio).rotativas;
+          UI.toast(`Escolha ao menos ${n} ${n === 1 ? 'dia' : 'dias'} de trabalho para a folga rotativa de ${falta.f.nome}.`, 'erro'); return;
         }
         itens = CLT.gerar({ inicio, semanas: st.semanas, membros: st.membros, freq: st.freq, diasFolga: st.diasFolga, contexto: st.contexto, config: S.config });
       } else if (st.modo === 'copiar' && st.origem) {
@@ -575,14 +580,13 @@ const Escalas = (() => {
 
     const body = funcs.map((f) => {
       const pf = E.analise.porFunc[f.id];
-      const contrato = Number(f.jornada_semanal || 44) * 60;
       const cels = ds.map((d, i) => {
         const it = (E.itens[f.id] || {})[d];
         const marc = pior(E.analise.celulas[`${f.id}|${d}`]);
         const cls = ['cel', U.dow(d) === 0 && 'domingo', i > 0 && U.dow(d) === 1 && 'semana-ini'].filter(Boolean).join(' ');
         return `<td class="${cls}" data-f="${f.id}" data-d="${d}">${UI.celula(it)}${marc ? `<span class="marcador ${marc}"></span>` : ''}</td>`;
       }).join('');
-      const sem = pf.semanas.map((s, i) => `<div class="tot-semana">${i + 1}ª sem. <b class="${s.min > contrato ? 'acima' : ''}">${U.dur(s.min)}</b>${s.completa ? '' : '<span title="Semana incompleta">*</span>'}</div>`).join('');
+      const sem = pf.semanas.map((s, i) => `<div class="tot-semana">${i + 1}ª sem. <b class="${s.min > s.contrato ? 'acima' : ''}">${U.dur(s.min)}</b>${s.completa ? '' : '<span title="Semana incompleta">*</span>'}</div>`).join('');
       return `<tr><td class="col-func"><div class="func-cel"><div class="avatar">${U.iniciais(f.nome)}</div>
           <div style="min-width:0"><div class="pessoa-nome" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(f.nome)}</div><div class="pessoa-sub">${esc(f.cargo || '')}</div></div>
           ${bloqueada() ? '' : `<button class="btn fantasma pequeno icone acao-linha" data-linha="${f.id}" title="Ações da linha">${ic('linha')}</button>`}</div></td>
@@ -1034,10 +1038,10 @@ const Escalas = (() => {
     return `<table class="tabela"><thead><tr><th>Funcionário</th>${semanas.map((s, i) => `<th>${i + 1}ª semana · ${U.ddmm(s)}</th>`).join('')}<th>Dias trab.</th><th>Folgas</th><th>Domingos trab.</th><th class="right">Total</th></tr></thead><tbody>
       ${funcs.map((f) => {
         const pf = E.analise.porFunc[f.id];
-        const contrato = Number(f.jornada_semanal || 44) * 60;
+        const contrato = pf.semanas[pf.semanas.length - 1].contrato;
         return `<tr><td><div class="pessoa"><div class="avatar">${U.iniciais(f.nome)}</div><div><div class="pessoa-nome">${esc(f.nome)}</div><div class="pessoa-sub">${U.dur(contrato)}/sem. contratadas</div></div></div></td>
-          ${pf.semanas.map((s) => `<td><div class="num" style="font-weight:600;${s.min > contrato ? 'color:var(--erro)' : ''}">${U.dur(s.min)}${s.completa ? '' : ' <span class="faint" title="Semana incompleta">*</span>'}</div>
-            <div class="barra-horas"><span class="${s.min > contrato ? 'acima' : ''}" style="width:${Math.min(100, (s.min / contrato) * 100)}%"></span></div></td>`).join('')}
+          ${pf.semanas.map((s) => `<td><div class="num" style="font-weight:600;${s.min > s.contrato ? 'color:var(--erro)' : ''}">${U.dur(s.min)}${s.completa ? '' : ' <span class="faint" title="Semana incompleta">*</span>'}</div>
+            <div class="barra-horas"><span class="${s.min > s.contrato ? 'acima' : ''}" style="width:${Math.min(100, (s.min / s.contrato) * 100)}%"></span></div></td>`).join('')}
           <td class="num">${pf.diasTrab}</td><td class="num">${pf.folgas}</td><td class="num">${pf.domingosTrab}</td><td class="right num" style="font-weight:600">${U.dur(pf.totalMin)}</td></tr>`;
       }).join('')}</tbody></table>`;
   }
